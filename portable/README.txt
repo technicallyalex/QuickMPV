@@ -2,13 +2,18 @@ QuickMPV — portable Windows preview
 ==================================
 
 START
-Double-click QuickMPV.exe. No installer or administrator rights are needed.
-Keep the entire folder together. You can move it to another folder or USB drive.
-Windows 10/11 x64; uses Windows' built-in .NET Framework 4.x for the tiny launcher.
-Alternatively run mpv.exe directly from this folder.
-QuickMPV-Setup.exe installs the app for your Windows account and adds a Start
-menu shortcut and an uninstall entry in Windows Settings. Uninstall keeps your
-preferences and mpv.conf. The installer does not register media file types.
+QuickMPV requires Windows 10 or 11 x64.
+
+Shareable Windows installer
+Run QuickMPV-Setup.exe and launch QuickMPV from the Start menu. On first
+launch, approve the separate mpv engine download. The installer adds an
+uninstall entry and leaves file associations alone. Uninstall keeps your
+preferences and mpv.conf.
+
+Portable folder with an engine bundled
+Keep the entire folder together and double-click QuickMPV.exe. This build
+already contains mpv.exe and needs no first-launch engine download. You can
+move the folder or run mpv.exe directly from it.
 
 MPV ENGINE UPDATES
 Open Preferences > Advanced > Check for MPV updates.
@@ -104,7 +109,7 @@ Settings live in portable_config next to the player. This preview does not
 install file associations, change your existing MPV settings, or register itself.
 Its configuration uses Windows OpenGL because the default Direct3D renderer
 failed during startup on the test machine. Hardware decoding remains automatic.
-The folder and ZIP contain the playback engine; no separate MPV download needed.
+Only a portable build packaged with the engine can skip the initial download.
 
 SCOPE
 This is an original QuickTime-inspired MPV interface, not an Apple product or
