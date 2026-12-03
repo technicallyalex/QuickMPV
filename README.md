@@ -16,7 +16,7 @@ QuickMPV is a Windows front end for [mpv](https://mpv.io/) with a compact playba
 
 Download and run the Windows x64 installer. It installs for your Windows account and adds a Start menu shortcut. Windows 10 or 11 on x64 is required. [Download QuickMPV](https://github.com/technicallyalex/QuickMPV/releases/latest)
 
-On first launch, QuickMPV asks before downloading the mpv engine from shinchiro's Windows builds and checks the download against GitHub's published SHA-256 digest. [mpv Windows builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
+The GitHub installer is the shareable build. On first launch, QuickMPV asks before downloading the mpv engine from shinchiro's Windows builds and checks the download against GitHub's published SHA-256 digest. A local build with the engine bundled can start without this download. [mpv Windows builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
 
 Open a file with **Ctrl+O** or drag it into the window. Open **Preferences** with **Ctrl+,**. Use **Preferences → Advanced → Check for MPV updates** to check for a newer engine. For more controls, see [the player guide](portable/README.txt).
 
