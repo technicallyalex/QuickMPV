@@ -21,8 +21,8 @@ for output,name in pairs(output_profiles) do
     video_profiles[name]={['video-output']=output}
 end
 
-local function row(label, option, choices, when)
-    return {label=label, option=option, choices=choices, when=when}
+local function row(label, option, choices, when, description)
+    return {label=label, option=option, choices=choices, when=when, description=description}
 end
 
 local toggle = {{'yes','On'}, {'no','Off'}}
@@ -40,8 +40,8 @@ settings.pages = {
         row('Resize window to fit video', 'auto-window-resize', toggle),
         row('Reduce color banding', 'deband', toggle),
         row('RTX upscaling', 'rtx-upscaling', {{'yes','On (2×)'},{'no','Off'}}, 'Restart required'),
-        row('RTX HDR', 'rtx-hdr', toggle, 'Restart required'),
-        row('Display output', 'video-output', {{'auto','Automatic'},{'sdr','SDR'},{'hdr','HDR'}}, 'Restart required'),
+        row('RTX HDR', 'rtx-hdr', toggle, 'Restart required', 'Converts SDR video to HDR with NVIDIA RTX.'),
+        row('Display output', 'video-output', {{'auto','Automatic'},{'sdr','SDR'},{'hdr','HDR'}}, 'Restart required', 'Sets the SDR or HDR signal sent to your display.'),
     }},
     {name='Audio', icon='volume', rows={
         row('Startup volume', 'volume', {{'25','25%'},{'50','50%'},{'75','75%'},{'100','100%'}}),
