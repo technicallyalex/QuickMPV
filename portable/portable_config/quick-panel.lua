@@ -92,7 +92,7 @@ function panel.draw(settings, ui, width, height, title_inset)
                     panel.feedback=message
                     if ok then panel.values[row.option]=next_value end
                 elseif row.action then row.action()
-                else panel.selected,panel.feedback=row,row.when end
+                else panel.selected,panel.feedback=row,row.description or row.when end
             end)
             if hovered then rect(content,row_y,right-content,step-4,6,theme.hover) end
             text(content+10,center-(compact and 8 or 0),row.label,fitted(row.label,compact and 19 or 23,right-content-32),theme.text,4)
