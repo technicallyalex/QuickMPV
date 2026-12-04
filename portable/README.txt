@@ -91,9 +91,10 @@ or last item in the current list.
 
 For a Windows screen reader, launch QuickMPV.exe and press F6. Accessible
 Controls opens a native Windows window with playback, seek, volume, and
-Preferences. Press Ctrl+, to jump to the Preferences tab in that window.
-Choose a category, a setting, and a value, then select Apply. Press Escape
-or F6 to close the window and return to the player.
+Preferences. On the Playback tab, use the Volume slider to adjust the level
+immediately. Left and Right change it by 1%, and Page Up and Page Down change
+it by 10%. Press Ctrl+, to jump to Preferences. Choose a category, a setting,
+and a value, then select Apply. Press Escape or F6 to return to the player.
 
 Playback > Remember settings controls whether changes are saved. Turn it off to
 make temporary changes and keep the previous saved preferences for next launch.

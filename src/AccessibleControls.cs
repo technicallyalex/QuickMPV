@@ -64,12 +64,20 @@ internal sealed class AccessibleControls : Form {
     readonly ListBox settings = new ListBox { AccessibleName = "Settings in selected category", Dock = DockStyle.Fill, HorizontalScrollbar = true };
     readonly ListBox values = new ListBox { AccessibleName = "Setting values", Dock = DockStyle.Fill, HorizontalScrollbar = true };
     readonly TextBox position = new TextBox { AccessibleName = "Playback position in seconds", Width = 85 };
-    readonly TextBox volume = new TextBox { AccessibleName = "Volume percent", Width = 85 };
-    readonly Button open, play, mute, fullscreen, seek, setVolume, runOption, apply;
+    readonly TrackBar volume = new TrackBar {
+        AccessibleName = "Volume percent", Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10,
+        TickStyle = TickStyle.None, AutoSize = false, Width = 230, Height = 32
+    };
+    readonly Label volumePercent = new Label { AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
+    readonly Button open, play, mute, fullscreen, seek, runOption, apply;
     Snapshot state;
     Category[] catalog;
     bool updating, waiting;
-    bool updatingNumbers, positionEdited, volumeEdited;
+    bool updatingPosition, positionEdited;
+    int displayedVolume;
+    int? pendingVolume;
+    bool volumeInFlight;
+    Stopwatch closing;
     int displayedCategory = -1, displayedRow = -1;
 
     [DllImport("user32.dll")]
@@ -145,8 +153,7 @@ internal sealed class AccessibleControls : Form {
         play = ButtonFor("Play", delegate { Command("play"); });
         mute = ButtonFor("Mute", delegate { Command("mute"); });
         fullscreen = ButtonFor("Fullscreen", delegate { Command("fullscreen"); });
-        seek = ButtonFor("Seek", delegate { SetNumber(position, "seek", state.Duration); });
-        setVolume = ButtonFor("Set volume", delegate { SetNumber(volume, "volume", 100); });
+        seek = ButtonFor("Seek", Seek);
         runOption = ButtonFor("Use selected option", RunOption);
         apply = ButtonFor("Apply", ApplySetting);
         BuildPlayback();
@@ -179,8 +186,7 @@ internal sealed class AccessibleControls : Form {
             e.SuppressKeyPress = true;
         };
         values.DoubleClick += delegate { ApplySetting(); };
-        position.TextChanged += delegate { if (!updatingNumbers) positionEdited = true; };
-        volume.TextChanged += delegate { if (!updatingNumbers) volumeEdited = true; };
+        position.TextChanged += delegate { if (!updatingPosition) positionEdited = true; };
         tabs.SelectedIndexChanged += delegate { AcceptButton = tabs.SelectedTab == preferences ? apply : open; };
         pump.Tick += delegate { Exchange(); };
         Shown += delegate {
@@ -197,13 +203,24 @@ internal sealed class AccessibleControls : Form {
                 if (player.MainWindowHandle != IntPtr.Zero) SetForegroundWindow(player.MainWindowHandle);
             }
         };
-        foreach (var control in new Control[] { open, play, mute, fullscreen, seek, setVolume, runOption, apply })
+        foreach (var control in new Control[] { open, play, mute, fullscreen, seek, volume, runOption, apply })
             control.Enabled = false;
     }
 
     protected override void Dispose(bool disposing) {
         base.Dispose(disposing);
         if (disposing) interfaceFont.Dispose();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+        if (e.CloseReason == CloseReason.UserClosing && !player.HasExited) {
+            ReadVolumeInput();
+            if (pendingVolume.HasValue || volumeInFlight) {
+                if (closing == null) closing = Stopwatch.StartNew();
+                if (closing.ElapsedMilliseconds < 500) e.Cancel = true;
+            }
+        }
+        base.OnFormClosing(e);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
@@ -226,14 +243,21 @@ internal sealed class AccessibleControls : Form {
         return button;
     }
 
-    void SetNumber(TextBox field, string action, decimal maximum) {
+    void Seek() {
         decimal value;
-        if (Decimal.TryParse(field.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out value) &&
-            value >= 0 && value <= maximum) {
-            Command(action, value);
-            if (field == position) positionEdited = false;
-            else volumeEdited = false;
-        } else status.Report("Enter a number from zero to " + Math.Floor(maximum) + ".");
+        if (Decimal.TryParse(position.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out value) &&
+            value >= 0 && value <= state.Duration) {
+            Command("seek", value);
+            positionEdited = false;
+        } else status.Report("Enter a number from zero to " + Math.Floor(state.Duration) + ".");
+    }
+
+    void ReadVolumeInput() {
+        int value = volume.Value;
+        if (!volume.Enabled || value == displayedVolume) return;
+        displayedVolume = value;
+        pendingVolume = value;
+        volumePercent.Text = value + "%";
     }
 
     static FlowLayoutPanel Line(params Control[] children) {
@@ -256,7 +280,7 @@ internal sealed class AccessibleControls : Form {
         page.Controls.Add(media, 0, 0);
         page.Controls.Add(Line(open, play, mute, fullscreen), 0, 1);
         page.Controls.Add(Line(Caption("Position (seconds)"), position, seek), 0, 2);
-        page.Controls.Add(Line(Caption("Volume (%)"), volume, setVolume), 0, 3);
+        page.Controls.Add(Line(Caption("Volume"), volume, volumePercent), 0, 3);
         page.Controls.Add(Caption("Playback options"), 0, 4);
         page.Controls.Add(options, 0, 5);
         page.Controls.Add(Line(runOption), 0, 6);
@@ -365,11 +389,15 @@ internal sealed class AccessibleControls : Form {
         fullscreen.Enabled = true;
         fullscreen.Text = state.Fullscreen ? "Exit fullscreen" : "Fullscreen";
         position.Enabled = seek.Enabled = !state.Idle && state.Seekable;
-        volume.Enabled = setVolume.Enabled = !state.Idle;
-        updatingNumbers = true;
+        volume.Enabled = !state.Idle;
+        if (!pendingVolume.HasValue) {
+            displayedVolume = (int)Math.Max(volume.Minimum, Math.Min(volume.Maximum, Math.Round(state.Volume)));
+            volume.Value = displayedVolume;
+            volumePercent.Text = displayedVolume + "%";
+        }
+        updatingPosition = true;
         if (!positionEdited && !position.Focused) position.Text = Math.Floor(state.Position).ToString(CultureInfo.CurrentCulture);
-        if (!volumeEdited && !volume.Focused) volume.Text = Math.Round(state.Volume).ToString(CultureInfo.CurrentCulture);
-        updatingNumbers = false;
+        updatingPosition = false;
         UpdateItems(options, state.Options.Select(fields =>
             String.IsNullOrEmpty(fields[2]) ? fields[1] : fields[1] + " — " + fields[2]), options.SelectedIndex);
         runOption.Enabled = options.Items.Count != 0;
@@ -390,6 +418,8 @@ internal sealed class AccessibleControls : Form {
 
     void Exchange() {
         if (player.HasExited) { Close(); return; }
+        ReadVolumeInput();
+        if (closing != null && closing.ElapsedMilliseconds >= 500) { Close(); return; }
         // Some automation clients select native list items without sending a
         // WinForms selection event. Keep the dependent controls in sync.
         if (catalog != null) {
@@ -403,14 +433,19 @@ internal sealed class AccessibleControls : Form {
                 string reply = File.ReadAllText(response, Encoding.UTF8);
                 File.Delete(response);
                 waiting = false;
+                volumeInFlight = false;
                 Display(json.Deserialize<Snapshot>(reply));
             }
+            if (closing != null && !pendingVolume.HasValue && !volumeInFlight) { Close(); return; }
             if (waiting) {
                 if (poll.ElapsedMilliseconds > 5000) status.Report("The player is not responding. Close and reopen Accessible Controls.");
                 return;
             }
-            if (pending.Count == 0 && poll.ElapsedMilliseconds < 650) return;
-            object next = pending.Count > 0 ? pending.Dequeue() : new { kind = "snapshot" };
+            if (pending.Count == 0 && !pendingVolume.HasValue && poll.ElapsedMilliseconds < 650) return;
+            bool sendVolume = pendingVolume.HasValue;
+            object next;
+            if (sendVolume) next = new { kind = "playback", id = "volume", value = pendingVolume.Value };
+            else next = pending.Count > 0 ? pending.Dequeue() : new { kind = "snapshot" };
             string outgoing = json.Serialize(next);
             if (Encoding.UTF8.GetByteCount(outgoing) > 65536) {
                 status.Report("The selection is too large. Open fewer files at a time.");
@@ -419,6 +454,8 @@ internal sealed class AccessibleControls : Form {
             string temporary = request + ".tmp";
             File.WriteAllText(temporary, outgoing, new UTF8Encoding(false));
             File.Move(temporary, request);
+            if (sendVolume) pendingVolume = null;
+            volumeInFlight = sendVolume;
             waiting = true;
             poll.Restart();
         } catch (IOException) {

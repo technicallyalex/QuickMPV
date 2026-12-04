@@ -380,17 +380,22 @@ render=function()
         local pw=math.min(550,W-32);local x=(W-pw)/2;local y=H-146
         rect(x-1,y-1,pw+2,113,13,theme.line,75);rect(x,y,pw,111,12,theme.panel,16)
         local center=x+pw/2
+        local transport_left=center-24
         if pw>=335 then
-            button('back',center-82,y+11,40,36,'Back 10 seconds',function() mp.commandv('seek',-10,'relative+exact') end,'back')
-            button('next',center+42,y+11,40,36,'Forward 10 seconds',function() mp.commandv('seek',10,'relative+exact') end,'next')
+            local skip_offset=math.min(82,72+(pw-335)/6)
+            transport_left=center-skip_offset
+            button('back',transport_left,y+11,40,36,'Back 10 seconds',function() mp.commandv('seek',-10,'relative+exact') end,'back')
+            button('next',center+skip_offset-40,y+11,40,36,'Forward 10 seconds',function() mp.commandv('seek',10,'relative+exact') end,'next')
         end
         button('play',center-24,y+7,48,44,bool('pause') and 'Play · Space' or 'Pause · Space',playback.play,bool('pause') and 'play' or 'pause')
         button('mute',x+15,y+14,28,30,'Mute · M',playback.mute,'volume')
-        local vx=x+51;local vw=math.max(28,math.min(70,pw/7))
-        if pw>=440 then
-            rect(vx,y+27,vw,3,1,theme.track);rect(vx,y+27,vw*prop('volume',75)/100,3,1,theme.accent);circle(vx+vw*prop('volume',75)/100,y+28.5,4,theme.accent_hover)
-            region('volume',vx-5,y+15,vw+10,28,'Volume',nil,function(xx) mp.set_property_number('volume',clamp((xx-vx)/vw,0,1)*100) end)
-        end
+        local vx=x+51;local vw=math.min(70,transport_left-vx-10)
+        local volume=clamp(prop('volume',75),0,100)
+        local volume_hover=region('volume',vx-5,y+11,vw+10,36,string.format('Volume · %.0f%%',volume),nil,
+            function(xx) mp.set_property_number('volume',clamp((xx-vx)/vw,0,1)*100) end)
+        rect(vx,y+26,vw,5,2,theme.track)
+        rect(vx,y+26,vw*volume/100,5,2,theme.accent)
+        circle(vx+vw*volume/100,y+28.5,volume_hover and 7 or 6,theme.accent_hover)
         button('options',x+pw-82,y+14,30,30,'Playback menu and Preferences',function() menu=not menu end,'more')
         button('fullscreen',x+pw-44,y+14,30,30,'Fullscreen · F',playback.fullscreen,'full')
         local duration=prop('duration');local pos=prop('time-pos');local sx=x+20;local sw=pw-40
@@ -431,7 +436,7 @@ render=function()
         ((dragging and dragging.id=='seek') or (r and r.id=='seek')) then
         render_thumbnail(seek_area,oh/H)
     else thumbnail.hide() end
-    if r and r.label and r.id~='seek' and r.id~='volume' and not menu then
+    if r and r.label and r.id~='seek' and not menu then
         local ty=r.y>H/2 and r.y-25 or r.y+r.h+24
         local tw=math.min(W-10,#r.label*10+22);local tx=clamp(r.x+r.w/2,tw/2+5,W-tw/2-5)
         rect(tx-tw/2,ty-14,tw,34,5,'000000',84,4)
