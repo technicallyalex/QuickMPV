@@ -1,14 +1,18 @@
-QuickMPV — portable Windows preview
-==================================
+QuickMPV for Windows
+====================
 
 START
 QuickMPV requires Windows 10 or 11 x64.
 
-Shareable Windows installer
-Run QuickMPV-Setup.exe and launch QuickMPV from the Start menu. On first
-launch, approve the separate mpv engine download. The installer adds an
-uninstall entry and leaves file associations alone. Uninstall keeps your
-preferences and mpv.conf.
+Windows installer
+Run the release installer and launch QuickMPV from the Start menu. On first
+launch, approve the separate mpv engine download. Setup installs for your
+Windows account and adds an uninstall entry. Upgrades keep your installed
+engine, preferences, and mpv.conf. Uninstall keeps preferences and mpv.conf.
+
+Check Register QuickMPV for audio and video files to add QuickMPV as a choice
+for 23 media file types. Setup can open Windows Default apps so you can
+choose QuickMPV. Managed Windows PCs can use the separate XML export option.
 
 Portable folder with an engine bundled
 Keep the entire folder together and double-click QuickMPV.exe. This build
@@ -44,13 +48,14 @@ Ctrl+Q / Ctrl+W             Quit
 Right-click / ...           Playback options
 Ctrl+,                     Preferences
 Ctrl+I                     Toggle playback stats
+F6                         Accessible Controls (start through QuickMPV.exe)
 
 The floating controls hide after 2.5 seconds while playing and return when you
 move the pointer. They stay visible when paused. Drag the QuickMPV title bar to
 move the window, or double-click the title to maximize or restore it. Its three
 buttons minimize, maximize or restore, and close. Use the playback
-controls or F for fullscreen. The playback menu also offers actual size, fit
-window, audio and subtitle cycling, and stay on top.
+controls or F for fullscreen. The playback menu also offers actual size,
+maximize or restore, audio and subtitle cycling, and always on top.
 The window fits each video's aspect ratio by default. Change this under
 Preferences > Video > Resize window to fit video.
 Controls follow the monitor's Windows display scale. On small windows the
@@ -66,7 +71,8 @@ Tracks are mixed at equal levels with normalization. Files with one audio track
 play normally. A custom MPV complex filter graph takes precedence over mixing.
 
 TIMELINE PREVIEWS
-Hover over the timeline or drag it to see a frame and timestamp. QuickMPV starts
+Hover over the timeline or drag it to see a frame and timestamp. Release the
+mouse button to seek to the selected frame and dismiss the preview. QuickMPV starts
 one background preview decoder when a seekable local video opens and reuses it
 for each preview, following the approach used by Thumbfast. Audio and unsupported
 sources show the timestamp. Playback > Timeline thumbnails turns previews off.
@@ -78,6 +84,17 @@ Appearance > Interface theme switches between Navy and Periwinkle, Violet,
 Teal, Black, Gray, and White. The title bar uses the same theme.
 Escape goes back from the value list or closes Preferences. The panel shows
 whether an option applies on the next file or requires restarting QuickMPV.
+Use Tab or Shift+Tab to move focus. Up and Down move through categories,
+settings, and values. Right Arrow opens the settings in the focused category.
+Enter or Space activates the focused control. Home and End move to the first
+or last item in the current list.
+
+For a Windows screen reader, launch QuickMPV.exe and press F6. Accessible
+Controls opens a native Windows window with playback, seek, volume, and
+Preferences. Press Ctrl+, to jump to the Preferences tab in that window.
+Choose a category, a setting, and a value, then select Apply. Press Escape
+or F6 to close the window and return to the player.
+
 Playback > Remember settings controls whether changes are saved. Turn it off to
 make temporary changes and keep the previous saved preferences for next launch.
 Turning it back on saves the changes from this session. Settings that require a
@@ -91,7 +108,8 @@ from quick-preferences.conf to return to the bundled OpenGL default.
 RTX VIDEO AND HDR
 Preferences > Video has three separate controls. Restart QuickMPV after changes.
 
-RTX upscaling: On uses NVIDIA RTX Super Resolution at 2x.
+RTX upscaling: Choose Off, 2x, 3x, or 4x. Higher factors increase the filtered
+frame dimensions and GPU load. Actual acceleration depends on the driver and GPU.
 RTX HDR: On applies NVIDIA RTX Video HDR to SDR video.
 Display output: Automatic uses the active renderer and display settings. SDR
 requests an SDR signal and tone-maps HDR video. HDR requests HDR10 (PQ) output,
@@ -105,18 +123,15 @@ To recover from an incompatible renderer, remove the QuickMPV RTX or display
 output profile lines from portable_config/quick-preferences.conf.
 
 PORTABILITY
-Settings live in portable_config next to the player. This preview does not
-install file associations, change your existing MPV settings, or register itself.
-Its configuration uses Windows OpenGL because the default Direct3D renderer
-failed during startup on the test machine. Hardware decoding remains automatic.
-Only a portable build packaged with the engine can skip the initial download.
+Settings live in portable_config next to the player. Running the portable
+folder leaves file registrations and other mpv installations untouched.
+QuickMPV uses OpenGL by default with automatic hardware decoding. An existing
+mpv engine or a bundle with the engine included skips the initial download.
 
 SCOPE
-This is an original QuickTime-inspired MPV interface, not an Apple product or
-a pixel-for-pixel QuickTime clone. No Apple assets are bundled. This preview
-implements playback, not recording, trimming, export, AirPlay, or other macOS
-services. Menus cycle available track IDs rather than showing named track lists.
-The file picker requires Windows PowerShell and Windows Forms.
+QuickMPV is an independent mpv front end inspired by QuickTime. Menus cycle
+through the available audio and subtitle tracks. The file picker uses Windows
+PowerShell and Windows Forms.
 
 VALIDATION
 Tested using a generated H.264/AAC clip: GPU video decoding, WASAPI audio output,

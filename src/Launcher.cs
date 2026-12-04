@@ -2,12 +2,15 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
 class Launcher {
     const uint SetIconMessage = 0x0080;
+    internal const string AccessDirectory = "QUICKMPV_ACCESS_DIRECTORY";
 
     [DllImport("user32.dll", SetLastError = true)]
     static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr kind, IntPtr icon,
@@ -48,6 +51,21 @@ class Launcher {
         b.Append('\\', n * 2); b.Append('"'); return b.ToString();
     }
     [STAThread] static void Main(string[] args) {
+        int playerId;
+        string access = Environment.GetEnvironmentVariable(AccessDirectory);
+        if (args.Length == 2 && args[0] == "--accessible-controls" && access != null &&
+            Int32.TryParse(args[1], out playerId)) {
+            try {
+                Application.EnableVisualStyles();
+                using (var player = Process.GetProcessById(playerId))
+                using (var controls = new AccessibleControls(access, player))
+                    Application.Run(controls);
+            } catch (SystemException error) {
+                Debug.WriteLine(error.Message);
+                Environment.ExitCode = 1;
+            }
+            return;
+        }
         string root = AppDomain.CurrentDomain.BaseDirectory;
         string arguments = "--config-dir=" + Quote(Path.Combine(root, "portable_config")) + " --";
         try {
@@ -55,10 +73,16 @@ class Launcher {
             if (!File.Exists(Path.Combine(root,"mpv.exe")) || !File.Exists(Path.Combine(root,"mpv.com"))) {
                 string powershell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
                 string updater=Path.Combine(root,@"portable_config\update-mpv.ps1");
-                Process.Start(new ProcessStartInfo(powershell,"-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "+Quote(updater)) {
+                string bootstrap = args.Length > 0 ? " -Bootstrap" : "";
+                using (Process setup = Process.Start(new ProcessStartInfo(powershell,
+                    "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File " + Quote(updater) + bootstrap) {
                     UseShellExecute=false, WorkingDirectory=root, CreateNoWindow=true
-                });
-                return;
+                })) {
+                    if (args.Length == 0) return;
+                    setup.WaitForExit();
+                    if (setup.ExitCode != 0 || !File.Exists(Path.Combine(root,"mpv.exe")) ||
+                        !File.Exists(Path.Combine(root,"mpv.com"))) return;
+                }
             }
             foreach (string arg in args) {
                 Uri uri;
@@ -66,11 +90,32 @@ class Launcher {
                 string media = isRemoteUri ? arg : Path.GetFullPath(arg);
                 arguments += " " + Quote(media);
             }
-            using (Process engine = Process.Start(new ProcessStartInfo(Path.Combine(root, "mpv.exe"), arguments) {
+            var start = new ProcessStartInfo(Path.Combine(root, "mpv.exe"), arguments) {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true
-            })) {
-                try { ApplyWindowIcon(engine, Path.Combine(root,"QuickMPV.exe"), Path.Combine(root,"QuickMPV.ico")); }
-                catch (SystemException error) { Debug.WriteLine(error.Message); }
+            };
+            string session = Path.Combine(Path.GetTempPath(), "QuickMPV-" + Guid.NewGuid().ToString("N"));
+            try {
+                var permissions = new DirectorySecurity();
+                permissions.SetAccessRuleProtection(true, false);
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                    permissions.AddAccessRule(new FileSystemAccessRule(identity.User, FileSystemRights.FullControl,
+                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                Directory.CreateDirectory(session, permissions);
+                start.EnvironmentVariables[AccessDirectory] = session;
+            } catch (SystemException error) { Debug.WriteLine(error.Message); }
+            try {
+                using (Process engine = Process.Start(start)) {
+                    try {
+                        ApplyWindowIcon(engine, Path.Combine(root,"QuickMPV.exe"), Path.Combine(root,"QuickMPV.ico"));
+                    } catch (SystemException error) { Debug.WriteLine(error.Message); }
+                    engine.WaitForExit();
+                }
+            } finally {
+                try {
+                    foreach (string name in new[] { "request.json", "request.json.tmp", "response.json", "response.json.tmp" })
+                        File.Delete(Path.Combine(session,name));
+                    Directory.Delete(session);
+                } catch (SystemException error) { Debug.WriteLine(error.Message); }
             }
         } catch (Exception e) { MessageBox.Show(e.Message, "QuickMPV could not start"); }
     }

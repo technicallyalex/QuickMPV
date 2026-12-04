@@ -8,7 +8,9 @@ local prefix = 'script-opts-append=quick-ui-thumbnails='
 local video_defaults = {['rtx-upscaling']='no',['rtx-hdr']='no',['video-output']='auto'}
 local filter_profiles = {
     no={yes='quick-rtx-hdr'},
-    yes={no='quick-rtx-vsr',yes='quick-rtx-both'},
+    ['2']={no='quick-rtx-vsr',yes='quick-rtx-both'},
+    ['3']={no='quick-rtx-vsr-3x',yes='quick-rtx-both-3x'},
+    ['4']={no='quick-rtx-vsr-4x',yes='quick-rtx-both-4x'},
 }
 local output_profiles = {sdr='quick-output-sdr',hdr='quick-output-hdr'}
 local video_profiles = {['quick-hdr-passthrough']={['video-output']='hdr'}}
@@ -39,7 +41,7 @@ settings.pages = {
         row('Always on top', 'ontop', toggle),
         row('Resize window to fit video', 'auto-window-resize', toggle),
         row('Reduce color banding', 'deband', toggle),
-        row('RTX upscaling', 'rtx-upscaling', {{'yes','On (2×)'},{'no','Off'}}, 'Restart required'),
+        row('RTX upscaling', 'rtx-upscaling', {{'no','Off'},{'2','2×'},{'3','3×'},{'4','4×'}}, 'Restart required', 'Higher factors increase the filtered resolution and GPU load.'),
         row('RTX HDR', 'rtx-hdr', toggle, 'Restart required', 'Converts SDR video to HDR with NVIDIA RTX.'),
         row('Display output', 'video-output', {{'auto','Automatic'},{'sdr','SDR'},{'hdr','HDR'}}, 'Restart required', 'Sets the SDR or HDR signal sent to your display.'),
     }},
@@ -102,9 +104,9 @@ local function saved_video_options(lines)
     return options
 end
 
-function settings.get(option)
+function settings.get(option, lines)
     if session_changes[option] then return session_changes[option] end
-    local lines = read()
+    lines = lines or read()
     if video_defaults[option] then return saved_video_options(lines)[option] end
     local key = key_for(option)
     local found
@@ -120,6 +122,16 @@ function settings.get(option)
     local current = mp.get_property('options/'..option, '')
     local number = tonumber(current)
     return number and tostring(number):gsub('%.0$','') or current
+end
+
+function settings.snapshot()
+    local lines,values=read(),{}
+    for _,page in ipairs(settings.pages) do
+        for _,row in ipairs(page.rows) do
+            if row.option then values[row.option]=settings.get(row.option,lines) end
+        end
+    end
+    return values
 end
 
 settings.initial_volume = mp.get_property('options/volume', '75')

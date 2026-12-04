@@ -8,6 +8,7 @@ end
 local settings = load_module('quick-settings')
 local thumbnail = load_module('quick-thumbnails')
 local panel = load_module('quick-panel')
+local access = load_module('quick-access')
 local audio = load_module('quick-audio')
 local stats = load_module('quick-stats')
 local theme = settings.themes[settings.theme]
@@ -25,10 +26,52 @@ local TITLE_HEIGHT = CAPTION_HEIGHT + 8
 local caption_drag
 local mx,my = -1,-1
 local regions = {}
+local first_active_region = 1
 local last_move = mp.get_time()
 local dragging,menu,dialog = nil,false,false
+local pressed,pending_pause
+local native_press,hide_seek_preview = false,false
 local alpha = 0
-local render
+local render, show_accessible_controls
+local keys_active = false
+local preference_keys = {
+    TAB='tab', ['Shift+TAB']='shift-tab', UP='up', DOWN='down', LEFT='left', RIGHT='right',
+    HOME='home', END='end', ENTER='activate', SPACE='activate',
+    ['Shift+LEFT']='ignore', ['Shift+RIGHT']='ignore',
+}
+local function sync_preference_keys()
+    if keys_active==panel.open then return end
+    keys_active=panel.open
+    for key,action in pairs(preference_keys) do
+        local name='prefs-key-'..key
+        if keys_active then
+            mp.add_forced_key_binding(key,name,function()
+                if panel.open then panel.key(settings,action);render() end
+            end)
+        else mp.remove_key_binding(name) end
+    end
+end
+local function windows_mouse_state()
+    if package.config:sub(1,1)~='\\' then return end
+    local ok,pressed_button=pcall(function()
+        local ffi=require 'ffi'
+        ffi.cdef[[short GetAsyncKeyState(int vKey); int GetSystemMetrics(int index);]]
+        local user32=ffi.load('user32')
+        return function()
+            local primary=user32.GetSystemMetrics(23)==0 and 1 or 2 -- SM_SWAPBUTTON
+            return user32.GetAsyncKeyState(primary)<0
+        end
+    end)
+    if ok then return pressed_button end
+end
+local primary_mouse_down=windows_mouse_state()
+local function cancel_drag()
+    dragging,caption_drag,pressed=nil,nil,nil
+    native_press=false
+end
+local function cancel_pending_pause()
+    if pending_pause then pending_pause:kill();pending_pause=nil end
+end
 local function prop(n,d) return mp.get_property_number(n,d or 0) end
 local function bool(n) return mp.get_property_native(n,false) end
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -56,7 +99,7 @@ local function open_file()
     end)
 end
 local function hit()
-    for i=#regions,1,-1 do
+    for i=#regions,first_active_region,-1 do
         local r=regions[i]
         if mx>=r.x and mx<=r.x+r.w and my>=r.y and my<=r.y+r.h then return r end
     end
@@ -67,13 +110,14 @@ local function region(id,x,y,w,h,label,fn,slide)
     return mx>=x and mx<=x+w and my>=y and my<=y+h
 end
 local a
-local function shape(path,color,opacity)
-    a:new_event(); a:append(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}',color,clamp((opacity or 0)+alpha,0,255)))
+local function shape(path,color,opacity,blur)
+    local edge=blur and '\\blur'..blur or ''
+    a:new_event(); a:append(string.format('{\\an7\\pos(0,0)\\bord0\\shad0%s\\1c&H%s&\\1a&H%02X&}',edge,color,clamp((opacity or 0)+alpha,0,255)))
     a:draw_start(); a:append('{\\p1}'..path); a:draw_stop()
 end
-local function rect(x,y,w,h,r,color,opacity)
+local function rect(x,y,w,h,r,color,opacity,blur)
     local k=.55228475; r=math.min(r,w/2,h/2)
-    shape(string.format('m %f %f l %f %f b %f %f %f %f %f %f l %f %f b %f %f %f %f %f %f l %f %f b %f %f %f %f %f %f l %f %f b %f %f %f %f %f %f',x+r,y,x+w-r,y,x+w-r+k*r,y,x+w,y+r-k*r,x+w,y+r,x+w,y+h-r,x+w,y+h-r+k*r,x+w-r+k*r,y+h,x+w-r,y+h,x+r,y+h,x+r-k*r,y+h,x,y+h-r+k*r,x,y+h-r,x,y+r,x,y+r-k*r,x+r-k*r,y,x+r,y),color,opacity)
+    shape(string.format('m %f %f l %f %f b %f %f %f %f %f %f l %f %f b %f %f %f %f %f %f l %f %f b %f %f %f %f %f %f l %f %f b %f %f %f %f %f %f',x+r,y,x+w-r,y,x+w-r+k*r,y,x+w,y+r-k*r,x+w,y+r,x+w,y+h-r,x+w,y+h-r+k*r,x+w-r+k*r,y+h,x+w-r,y+h,x+r,y+h,x+r-k*r,y+h,x,y+h-r+k*r,x,y+h-r,x,y+r,x,y+r-k*r,x+r-k*r,y,x+r,y),color,opacity,blur)
 end
 local function circle(x,y,r,c,op) rect(x-r,y-r,r*2,r*2,r,c,op) end
 -- Trace of the three swept edges and play mark in QuickMPV.ico, in source coordinates.
@@ -138,8 +182,9 @@ local function icon(kind,x,y,c,backdrop)
         circle(x,y,10,c);circle(x,y,8,backdrop or theme.panel)
         shape(string.format('m %f %f b %f %f %f %f %f %f b %f %f %f %f %f %f l %f %f',
             x,y-9,x-5,y-9,x-9,y-5,x-9,y,x-9,y+5,x-5,y+9,x,y+9,x,y-9),c)
-    elseif kind=='chevron' then
-        for i=-4,4 do circle(x+2-math.abs(i),y+i,1.15,c) end
+    elseif kind=='chevron' or kind=='chevron-left' then
+        local direction=kind=='chevron' and 1 or -1
+        for i=-4,4 do circle(x+direction*(2-math.abs(i)),y+i,1.15,c) end
     end
 end
 local function button(id,x,y,w,h,label,fn,kind)
@@ -172,12 +217,46 @@ local function toggle_audio_mix()
 end
 local function toggle_preferences()
     menu = false
-    dragging = nil
+    cancel_drag()
+    cancel_pending_pause()
     panel.toggle(settings)
 end
 
 local function toggle_maximize()
-    mp.set_property_native('window-maximized',not bool('window-maximized'))
+    local next_state=bool('window-maximized') and 'no' or 'yes'
+    mp.command_native_async({'set','window-maximized',next_state})
+end
+
+local playback = {
+    speed=cycle_speed, mix=toggle_audio_mix, stats=toggle_stats,
+    maximize=function() toggle_maximize();menu=false end,
+    play=function() if not bool('idle-active') then mp.commandv('cycle','pause') end end,
+    mute=function() mp.commandv('cycle','mute') end,
+    fullscreen=function() mp.commandv('cycle','fullscreen') end,
+    loop=function() mp.commandv('cycle-values','loop-file','inf','no') end,
+    subtitles=function() mp.commandv('cycle','sub') end,
+    audio=function()
+        if audio.count>1 then audio.set_enabled(false) end
+        mp.commandv('cycle','audio')
+    end,
+    previous=function() mp.commandv('playlist-prev','weak') end,
+    next=function() mp.commandv('playlist-next','weak') end,
+    actual=function() mp.set_property_number('window-scale',1);menu=false end,
+    ontop=function() mp.commandv('cycle','ontop') end,
+}
+local function playback_options()
+    local subtitle=mp.get_property('sid','no')
+    return {
+        {'speed','Playback speed',string.format('%g×',prop('speed',1))},
+        {'loop','Loop',mp.get_property('loop-file')=='no' and 'Off' or 'On'},
+        {'audio','Audio track',audio.count>1 and 'Mixed' or mp.get_property('aid','Auto')},
+        {'mix','Mix all audio tracks',audio.enabled and 'On' or 'Off'},
+        {'subtitles','Subtitles',subtitle=='no' and 'Off' or subtitle},
+        {'previous','Previous file',''}, {'next','Next file',''}, {'actual','Actual size',''},
+        {'maximize',bool('window-maximized') and 'Restore window' or 'Maximize window',''},
+        {'ontop','Always on top',bool('ontop') and 'On' or 'Off'},
+        {'stats','Playback stats',stats.enabled and 'On' or 'Off'},
+    }
 end
 
 local function current_filename(width)
@@ -215,7 +294,7 @@ local function draw_title_bar(is_idle)
     }
     for i,item in ipairs(buttons) do
         local x=tab_x+(i-1)*size
-        local hovered=region('caption-'..item[1],x,0,size,CAPTION_HEIGHT,item[2],item[3])
+        local hovered=region('caption-'..item[1],x,0,size,TITLE_HEIGHT,item[2],item[3])
         local fill=hovered and theme.hover or theme.panel
         if hovered then rect(x+1,1,size-2,CAPTION_HEIGHT-2,4,fill) end
         icon(item[4],x+size/2,CAPTION_HEIGHT/2,theme.text,fill)
@@ -236,7 +315,17 @@ local function render_thumbnail(seek, scale)
         text(center,seek.y-50,time(seconds),20,theme.text)
     end
 end
+local function update_pointer(ow,oh)
+    if not ow or ow<=0 or oh<=0 then return end
+    local px,py=mp.get_mouse_pos()
+    mx,my=px/ow*W,py/oh*H
+end
+local function publish_overlay()
+    if overlay.res_x==W and overlay.res_y==H and overlay.data==a.text then return end
+    overlay.res_x=W;overlay.res_y=H;overlay.data=a.text;overlay:update()
+end
 render=function()
+    sync_preference_keys()
     local ow,oh=mp.get_osd_size(); if not ow or oh==0 then return end
     thumbnail.set_enabled(settings.thumbnails)
     -- Keep logical units tied to monitor DPI. Fit only when the client is too small for the compact layout.
@@ -244,8 +333,8 @@ render=function()
     if dpi<=0 then dpi=1 end
     local scale=math.min(BASE_SCALE*dpi,ow/280,oh/405)
     W,H=math.floor(ow/scale+.5),math.floor(oh/scale+.5)
-    local px,py=mp.get_mouse_pos(); mx=px/ow*W;my=py/oh*H
-    a=assdraw.ass_new();regions={};alpha=0
+    update_pointer(ow,oh)
+    a=assdraw.ass_new();regions={};first_active_region=1;alpha=0
     local next_theme=settings.themes[settings.theme]
     if next_theme~=theme then
         theme=next_theme
@@ -262,7 +351,7 @@ render=function()
         thumbnail.hide()
         panel.draw(settings,panel_ui,W,H,title_inset)
         if title_visible then draw_title_bar(idle) end
-        overlay.res_x=W;overlay.res_y=H;overlay.data=a.text;overlay:update()
+        publish_overlay()
         return
     end
     local seek_area
@@ -274,7 +363,7 @@ render=function()
     if not visible then
         thumbnail.hide()
         if title_visible then draw_title_bar(idle) end
-        overlay.res_x=W;overlay.res_y=H;overlay.data=a.text;overlay:update()
+        publish_overlay()
         return
     end
     if not idle and not bool('pause') and not menu and not dragging and not over_controller then
@@ -295,16 +384,17 @@ render=function()
             button('back',center-82,y+11,40,36,'Back 10 seconds',function() mp.commandv('seek',-10,'relative+exact') end,'back')
             button('next',center+42,y+11,40,36,'Forward 10 seconds',function() mp.commandv('seek',10,'relative+exact') end,'next')
         end
-        button('play',center-24,y+7,48,44,bool('pause') and 'Play · Space' or 'Pause · Space',function() mp.commandv('cycle','pause') end,bool('pause') and 'play' or 'pause')
-        button('mute',x+15,y+14,28,30,'Mute · M',function() mp.commandv('cycle','mute') end,'volume')
+        button('play',center-24,y+7,48,44,bool('pause') and 'Play · Space' or 'Pause · Space',playback.play,bool('pause') and 'play' or 'pause')
+        button('mute',x+15,y+14,28,30,'Mute · M',playback.mute,'volume')
         local vx=x+51;local vw=math.max(28,math.min(70,pw/7))
         if pw>=440 then
             rect(vx,y+27,vw,3,1,theme.track);rect(vx,y+27,vw*prop('volume',75)/100,3,1,theme.accent);circle(vx+vw*prop('volume',75)/100,y+28.5,4,theme.accent_hover)
             region('volume',vx-5,y+15,vw+10,28,'Volume',nil,function(xx) mp.set_property_number('volume',clamp((xx-vx)/vw,0,1)*100) end)
         end
-        button('options',x+pw-82,y+14,30,30,'Speed, loop and tracks',function() menu=not menu end,'more')
-        button('fullscreen',x+pw-44,y+14,30,30,'Fullscreen · F',function() mp.commandv('cycle','fullscreen') end,'full')
+        button('options',x+pw-82,y+14,30,30,'Playback menu and Preferences',function() menu=not menu end,'more')
+        button('fullscreen',x+pw-44,y+14,30,30,'Fullscreen · F',playback.fullscreen,'full')
         local duration=prop('duration');local pos=prop('time-pos');local sx=x+20;local sw=pw-40
+        if dragging and dragging.id=='seek' then pos=clamp((dragging.pending_x-sx)/sw,0,1)*duration end
         rect(sx,y+65,sw,3,1,theme.track);local fraction=duration>0 and clamp(pos/duration,0,1) or 0
         rect(sx,y+65,math.max(1,sw*fraction),3,1,theme.accent);circle(sx+sw*fraction,y+66.5,4.5,theme.text)
         region('seek',sx-5,y+55,sw+10,23,'Scrub',nil,function(xx) if duration>0 then mp.commandv('seek',clamp((xx-sx)/sw,0,1)*duration,'absolute+exact') end end)
@@ -313,25 +403,14 @@ render=function()
         if pw>=335 then text(center,y+91,prop('speed',1)~=1 and string.format('%g×',prop('speed',1)) or '',21,theme.muted) end
     end
     if menu then
+        first_active_region=#regions+1
         local mw=math.min(320,W-24);local xx=W-mw-12;local yy=math.max(title_inset+7,math.min(51,H*.06))
-        local rows={
-            {'Open File…','Ctrl+O',open_file},
-            {'Playback speed',string.format('%g×',prop('speed',1)),cycle_speed},
-            {'Loop',mp.get_property('loop-file')=='no' and 'Off' or 'On',function() mp.commandv('cycle-values','loop-file','inf','no') end},
-            {'Audio track',audio.count>1 and 'Mixed' or tostring(mp.get_property('aid','Auto')),function()
-                if audio.count>1 then audio.set_enabled(false) end
-                mp.commandv('cycle','audio')
-            end},
-            {'Mix all audio tracks',audio.enabled and 'On' or 'Off',toggle_audio_mix},
-            {'Subtitles',tostring(mp.get_property('sid','Off')),function() mp.commandv('cycle','sub') end},
-            {'Previous file','',function() mp.commandv('playlist-prev','weak') end},
-            {'Next file','',function() mp.commandv('playlist-next','weak') end},
-            {'Actual Size','',function() mp.set_property_number('window-scale',1);menu=false end},
-            {'Fit Window','',function() mp.set_property_native('window-maximized',not bool('window-maximized'));menu=false end},
-            {'Always on top',bool('ontop') and 'On' or 'Off',function() mp.commandv('cycle','ontop') end},
-            {'Playback stats',stats.enabled and 'On' or 'Off',toggle_stats},
-            {'Preferences','Ctrl+,',toggle_preferences,'gear'},
-        }
+        local rows={{'Open File…','Ctrl+O',open_file}}
+        for _,option in ipairs(playback_options()) do
+            rows[#rows+1]={option[2],option[3],playback[option[1]]}
+        end
+        rows[#rows+1]={'Preferences','Ctrl+,',toggle_preferences,'gear'}
+        rows[#rows+1]={'Accessible Controls','F6',show_accessible_controls}
         local row_height=math.min(42,math.floor((H-yy-25)/#rows))
         local label_size=mw<285 and 20 or 24
         rect(xx-1,yy-1,mw+2,#rows*row_height+14,10,theme.line);rect(xx,yy,mw,#rows*row_height+12,9,theme.panel)
@@ -345,62 +424,157 @@ render=function()
     end
     if title_visible then alpha=0;draw_title_bar(idle) end
     local r=hit()
+    if not r or r.id~='seek' then hide_seek_preview=false end
     if not menu and settings.thumbnails and seek_area and seek_area.duration>0 and W>=250 and
-        ((dragging and dragging.id=='seek') or (r and r.id=='seek' and bool('mouse-pos/hover'))) then
+        not hide_seek_preview and
+        bool('mouse-pos/hover') and mp.get_property_native('focused',true) and
+        ((dragging and dragging.id=='seek') or (r and r.id=='seek')) then
         render_thumbnail(seek_area,oh/H)
     else thumbnail.hide() end
     if r and r.label and r.id~='seek' and r.id~='volume' and not menu then
         local ty=r.y>H/2 and r.y-25 or r.y+r.h+24
         local tw=math.min(W-10,#r.label*10+22);local tx=clamp(r.x+r.w/2,tw/2+5,W-tw/2-5)
-        rect(tx-tw/2,ty-17,tw,34,5,theme.background);text(tx,ty,r.label,21,theme.text)
+        rect(tx-tw/2,ty-14,tw,34,5,'000000',84,4)
+        rect(tx-tw/2,ty-17,tw,34,5,theme.tooltip);text(tx,ty,r.label,21,theme.text)
     end
-    overlay.res_x=W;overlay.res_y=H;overlay.data=a.text;overlay:update()
+    publish_overlay()
+end
+local function activate(r, single_press)
+    if r then
+        if panel.open then panel.keyboard=false end
+        if r.fn then r.fn() end
+    elseif menu then menu=false
+    elseif not panel.open and not bool('idle-active') then
+        cancel_pending_pause()
+        local delay=prop('options/input-doubleclick-time',300)/1000
+        if single_press or delay<=0 then mp.commandv('cycle','pause')
+        else
+            pending_pause=mp.add_timeout(delay,function()
+                pending_pause=nil
+                mp.commandv('cycle','pause')
+            end)
+        end
+    end
+end
+local function release_pointer(canceled)
+    local held,source=dragging,pressed
+    cancel_drag()
+    if held and held.id=='seek' then hide_seek_preview=true;thumbnail.hide() end
+    if canceled or not bool('mouse-pos/hover') then return end
+    if held then
+        -- The thumbnail shows the held position. Seek the main video once on release.
+        if held.id=='seek' then held.slide(held.pending_x) end
+    else
+        local r=hit()
+        if source==(r and r.id or 'surface') then activate(r,false) end
+    end
+end
+local function recover_release()
+    -- Windows can release capture without a matching mpv button-up event.
+    if not native_press or primary_mouse_down() then return end
+    update_pointer(mp.get_osd_size())
+    release_pointer(false)
+    mp.commandv('keyup','MBTN_LEFT')
 end
 local function move()
     last_move=mp.get_time()
-    local ow,oh=mp.get_osd_size();local x,y=mp.get_mouse_pos()
-    if ow and ow>0 and oh>0 then mx=x/ow*W;my=y/oh*H end
+    update_pointer(mp.get_osd_size())
+    recover_release()
     if caption_drag and (math.abs(mx-caption_drag.x)>3 or math.abs(my-caption_drag.y)>3) then
-        caption_drag=nil
+        cancel_drag()
         mp.commandv('begin-vo-dragging')
     end
-    if dragging and dragging.slide then dragging.slide(mx) end
-    render()
+    if dragging then
+        dragging.pending_x=mx
+        if dragging.id~='seek' then dragging.slide(mx) end
+    end
 end
 local function click(event)
-    if event.event=='down' or event.event=='press' then
-        last_move=mp.get_time();render();local r=hit()
-        if r then
-            if r.id=='caption' and event.event=='down' then caption_drag={x=mx,y=my}
-            elseif r.slide then dragging=r;r.slide(mx)
-            elseif r.fn then r.fn() end
-        elseif panel.open then return
-        elseif menu then menu=false
-        elseif not bool('idle-active') then mp.commandv('cycle','pause') end
-    elseif event.event=='up' then dragging,caption_drag=nil,nil end
-    render()
+    last_move=mp.get_time()
+    update_pointer(mp.get_osd_size())
+    local r=hit()
+    local target=r and r.id or 'surface'
+    if event.event=='up' then
+        release_pointer(event.canceled)
+    elseif event.event=='down' or event.event=='press' then
+        cancel_drag()
+        native_press=event.event=='down' and primary_mouse_down and primary_mouse_down() or false
+        if r and r.slide then
+            if event.event=='down' then
+                dragging=r
+                dragging.pending_x=mx
+                if dragging.id=='seek' then hide_seek_preview=false end
+            end
+            if event.event=='press' or r.id~='seek' then r.slide(mx) end
+        elseif event.event=='press' then activate(r,true)
+        else
+            pressed=target
+            if target=='caption' then caption_drag={x=mx,y=my} end
+        end
+    end
 end
 mp.add_forced_key_binding('MBTN_LEFT','quick-click',click,{complex=true})
 mp.add_forced_key_binding('MBTN_LEFT_DBL','quick-double-click',function()
+    cancel_pending_pause()
     render()
     local target=hit()
-    if target and target.id=='caption' then caption_drag=nil;toggle_maximize()
-    elseif not target and not panel.open and not menu then mp.commandv('cycle','fullscreen') end
+    if target and target.id=='caption' then cancel_drag();toggle_maximize()
+    elseif not target and not panel.open and not menu then cancel_drag();mp.commandv('cycle','fullscreen') end
 end)
 mp.add_forced_key_binding('mouse_move','quick-move',move)
-mp.add_forced_key_binding('mouse_leave','quick-leave',function() mx=-1;my=-1;dragging,caption_drag=nil,nil end)
+mp.add_forced_key_binding('mouse_leave','quick-leave',function() cancel_drag();render() end)
+mp.observe_property('focused','bool',function(_,focused)
+    if focused==false then cancel_drag();cancel_pending_pause();render() end
+end)
 mp.register_script_message('quick-open',open_file)
 mp.register_script_message('quick-stats',function() toggle_stats();render() end)
-mp.register_script_message('quick-preferences',function() toggle_preferences();last_move=mp.get_time();render() end)
-mp.register_script_message('quick-menu',function() if not panel.open then menu=not menu end;last_move=mp.get_time();render() end)
+mp.register_script_message('quick-preferences',function()
+    toggle_preferences()
+    panel.keyboard=panel.open
+    last_move=mp.get_time();render()
+end)
+mp.register_script_message('quick-menu',function()
+    cancel_drag();cancel_pending_pause()
+    if not panel.open then menu=not menu end
+    last_move=mp.get_time();render()
+end)
 mp.register_script_message('quick-escape',function()
-    if panel.selected then panel.selected,panel.feedback=nil,nil
-    elseif panel.open then toggle_preferences()
+    cancel_drag()
+    cancel_pending_pause()
+    if panel.open then panel.escape(settings)
     elseif menu then menu=false
     elseif bool('fullscreen') then mp.set_property_native('fullscreen',false) end
     last_move=mp.get_time();render()
 end)
+mp.register_event('start-file',function() cancel_drag();cancel_pending_pause();hide_seek_preview=false end)
 mp.register_event('file-loaded',function() last_move=mp.get_time();menu=false;mp.set_property_native('pause',false) end)
 mp.register_event('end-file',function(e) if e.reason=='error' then mp.osd_message('Unable to play this file: '..(e.error or 'unsupported media'),5) end end)
-for _,p in ipairs({'pause','time-pos','volume','mute','fullscreen','idle-active','filename','speed','loop-file','osd-dimensions'}) do mp.observe_property(p,'native',function() render() end) end
-mp.add_periodic_timer(.05,render)
+-- The render timer already tracks playback position. Redrawing on every video
+-- frame as well can crowd out input while a large window is resizing.
+for _,p in ipairs({'pause','volume','mute','fullscreen','window-maximized','idle-active','filename','speed','loop-file','osd-dimensions'}) do mp.observe_property(p,'native',function() render() end) end
+mp.add_periodic_timer(.05,function()
+    recover_release()
+    render()
+end)
+
+local function accessible_state()
+    local idle=bool('idle-active')
+    return {
+        title=idle and 'No media open' or mp.get_property('media-title','Current media'),
+        idle=idle, paused=bool('pause'), muted=bool('mute'), fullscreen=bool('fullscreen'),
+        duration=prop('duration'), position=prop('time-pos'), volume=prop('volume',75),
+        seekable=bool('seekable'), options=playback_options(),
+    }
+end
+
+playback.volume=function(value) mp.set_property_number('volume',clamp(value,0,100)) end
+playback.seek=function(value)
+    if bool('seekable') then mp.commandv('seek',clamp(value,0,prop('duration')),'absolute+exact') end
+end
+show_accessible_controls=access.bind(settings,panel,accessible_state,playback,function()
+    cancel_drag();cancel_pending_pause()
+    if panel.open then panel.toggle(settings) end
+    menu=false
+    render()
+end)
+mp.add_forced_key_binding('F6','quick-accessible-controls',show_accessible_controls)

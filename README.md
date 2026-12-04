@@ -2,23 +2,39 @@
 
 QuickMPV is a Windows front end for [mpv](https://mpv.io/) with a compact playback overlay, timeline previews, selectable themes, and support for NVIDIA RTX video processing.
 
+## Install
+
+**[Download QuickMPV for Windows](https://github.com/technicallyalex/QuickMPV/releases/latest)** and run the Windows x64 setup file. It installs for your Windows account and adds a Start menu shortcut. QuickMPV requires Windows 10 or 11 x64.
+
+On first launch, QuickMPV asks before downloading the mpv engine and checks the download against the published SHA-256 digest. Upgrading an existing installation keeps your engine, preferences, and `mpv.conf`. [mpv Windows builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
+
+Drop a file into the player or press **Ctrl+O**. Press **Ctrl+,** for Preferences or **Ctrl+I** for playback stats. Check for engine updates in **Preferences → Advanced → Check for MPV updates**. [Full player guide](portable/README.txt)
+
+### Keyboard and screen readers
+
+In Preferences, use **Tab** and **Shift+Tab** to move focus, **Up** and **Down** to move through categories or choices, **Enter** or **Space** to select, and **Esc** to go back or close. **Right Arrow** moves from a category to its first setting.
+
+Start QuickMPV from the Start menu or `QuickMPV.exe` and press **F6** to open **Accessible Controls**, a Windows window for playback, seeking, volume, and Preferences. It exposes native controls to Windows screen readers. Use **Ctrl+,** from that window to jump to Preferences, and **Esc** or **F6** to return to the player.
+
+## RTX and display output
+
+Under **Preferences → Video**, choose **Off**, **2×**, **3×**, or **4×** for RTX upscaling. **RTX HDR** converts SDR video to HDR on compatible NVIDIA hardware. **Display output** lets you choose **Automatic**, **SDR**, or **HDR** independently. Restart QuickMPV after changing any of the three settings. Higher upscaling factors increase GPU load.
+
 ## Screenshots
 
 ![QuickMPV playback controls and seek bar over a test video](docs/screenshots/playback.png)
 
 ![QuickMPV playback menu with speed, audio track, and subtitle controls](docs/screenshots/playback-menu.png)
 
-![QuickMPV Video preferences with separate RTX upscaling, RTX HDR, and display output controls](docs/screenshots/video-preferences.png)
+![QuickMPV Video preferences with 4× RTX upscaling selected and separate RTX HDR and display output controls](docs/screenshots/video-preferences.png)
 
 ![QuickMPV Appearance preferences with the White theme selected](docs/screenshots/appearance-preferences.png)
 
-## Install
+## Default player
 
-Download and run the Windows x64 installer. It installs for your Windows account and adds a Start menu shortcut. Windows 10 or 11 on x64 is required. [Download QuickMPV](https://github.com/technicallyalex/QuickMPV/releases/latest)
+To register QuickMPV for common media file types, check **Register QuickMPV for audio and video files** during setup. Setup then offers to open **Windows Settings → Apps → Default apps**. Choose **QuickMPV** and select **Set default** if Windows offers it, or select the file types you want QuickMPV to open. [Windows default app settings](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings)
 
-The GitHub installer is the shareable build. On first launch, QuickMPV asks before downloading the mpv engine from shinchiro's Windows builds and checks the download against GitHub's published SHA-256 digest. A local build with the engine bundled can start without this download. [mpv Windows builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
-
-Open a file with **Ctrl+O** or drag it into the window. Open **Preferences** with **Ctrl+,**. Use **Preferences → Advanced → Check for MPV updates** to check for a newer engine. For more controls, see [the player guide](portable/README.txt).
+For managed Windows PCs, check **Export default associations XML for managed Windows PCs** to save the policy entries for all 23 types. An administrator can merge those entries into the device's existing policy and deploy them through Group Policy on domain-joined PCs or MDM on Microsoft Entra-joined PCs. Install QuickMPV with media registration enabled for each affected account before deploying the policy. Windows applies the associations at sign-in. [Microsoft's default associations policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationdefaults)
 
 ## Build from source
 

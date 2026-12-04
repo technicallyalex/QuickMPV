@@ -42,6 +42,8 @@ internal static class ShellIdentity {
 
     public static void ApplyProcess() { SetCurrentProcessExplicitAppUserModelID(AppId); }
 
+    public static void NotifyAssociationsChanged() { SHChangeNotify(0x08000000,0,null,IntPtr.Zero); }
+
     public static void ApplyWindow(IntPtr window, string launcher, string icon) {
         Guid iid=typeof(IPropertyStore).GUID;
         IPropertyStore store;

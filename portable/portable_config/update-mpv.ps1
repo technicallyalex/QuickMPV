@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$FunctionsOnly)
+param([switch]$FunctionsOnly,[switch]$Bootstrap)
 
 function Get-EngineVersion($directory) {
     $console = Join-Path $directory 'mpv.com'
@@ -136,7 +136,7 @@ try {
         if ($ui::Show('Close this copy of QuickMPV, then click Retry to apply the update.','MPV Update','RetryCancel') -ne 'Retry') { return }
     }
     $installed = Install-Engine $root $stage
-    if ($ui::Show("Installed $($installed.Version). Open QuickMPV now?",'MPV Update','YesNo','Information') -eq 'Yes') {
+    if (!$Bootstrap -and $ui::Show("Installed $($installed.Version). Open QuickMPV now?",'MPV Update','YesNo','Information') -eq 'Yes') {
         Start-Process -FilePath (Join-Path $root 'QuickMPV.exe')
     }
 } catch {
