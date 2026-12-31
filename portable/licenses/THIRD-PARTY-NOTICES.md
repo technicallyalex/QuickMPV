@@ -13,6 +13,9 @@ The repository and shareable installer exclude `mpv.exe`, `mpv.com`, and `d3dcom
 
 ## Build and system tools
 
+- **Rust** builds the Media Browser. Its standard library notices ship in [Rust-COPYRIGHT-library.html](Rust-COPYRIGHT-library.html).
+- **egui and eframe** provide the Media Browser interface and window integration. **AccessKit** provides Windows accessibility integration. Their licenses and those of the resolved Rust dependencies ship in [Rust-browser-dependencies.txt](Rust-browser-dependencies.txt).
+
 - **7-Zip**, by Igor Pavlov, compresses the installer payload during the build. Its licensing includes LGPL and additional terms for certain components. The build uses an independently installed copy. [7-Zip licensing](https://github.com/ip7z/7zip/blob/main/DOC/License.txt)
 - **Microsoft .NET Framework and Windows PowerShell** provide the C# compiler, Windows Forms, and scripting support. QuickMPV uses the Windows-installed tools and system components. [Microsoft .NET Framework](https://learn.microsoft.com/en-us/dotnet/framework/get-started/overview) · [Windows PowerShell](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/overview)
 - **Windows `tar.exe`**, based on libarchive's `bsdtar`, extracts the independently downloaded mpv archive. [Microsoft Windows tar documentation](https://learn.microsoft.com/en-us/windows/tar/) · [libarchive copyright and licenses](https://github.com/libarchive/libarchive/blob/master/COPYING)

@@ -36,7 +36,12 @@ local function open_row(settings, row, index)
     panel.focus = 'prefs-row'..index
     if row.option=='remember-settings' then
         apply(settings,row,settings.remember and 'no' or 'yes')
-    elseif row.action then row.action()
+    elseif row.action then
+        row.action(function(ok,message)
+            if not panel.open then return end
+            if ok then panel.values=settings.snapshot() end
+            panel.feedback=message
+        end)
     else
         panel.selected, panel.selected_index, panel.feedback = row, index, row.description or row.when
         panel.focus = 'prefs-choice1'

@@ -5,14 +5,24 @@ START
 QuickMPV requires Windows 10 or 11 x64.
 
 Windows installer
-Run the release installer and launch QuickMPV from the Start menu. On first
-launch, approve the separate mpv engine download. Setup installs for your
-Windows account and adds an uninstall entry. Upgrades keep your installed
-engine, preferences, and mpv.conf. Uninstall keeps preferences and mpv.conf.
+1. Download the Windows x64 setup file from the QuickMPV release page.
+   You need an internet connection for the first mpv engine download.
+2. Run setup. To make QuickMPV available in Windows Default apps, check
+   Register QuickMPV for audio and video files. Select Install.
+3. If setup offers to open Windows Default apps, choose QuickMPV and select
+   the file types you want it to open. Then launch QuickMPV from Start.
+   Otherwise, choose Yes when setup offers to open QuickMPV.
+4. On first launch, select Yes to download and install mpv. QuickMPV checks
+   the download against its published SHA-256 digest. If you decline, start
+   QuickMPV again when you are ready to install the engine.
+5. Drop a file into the player or press Ctrl+O to choose one.
 
-Check Register QuickMPV for audio and video files to add QuickMPV as a choice
-for 23 media file types. Setup can open Windows Default apps so you can
-choose QuickMPV. Managed Windows PCs can use the separate XML export option.
+Setup installs QuickMPV for your Windows account. Upgrades keep your engine,
+preferences, and mpv.conf. Uninstall keeps preferences and mpv.conf.
+
+For managed PCs, Export default associations XML for managed Windows PCs
+saves a policy file for all 23 supported file types. An administrator can
+deploy it after each affected account registers QuickMPV.
 
 Portable folder with an engine bundled
 Keep the entire folder together and double-click QuickMPV.exe. This build
@@ -21,14 +31,13 @@ move the folder or run mpv.exe directly from it.
 
 MPV ENGINE UPDATES
 Open Preferences > Advanced > Check for MPV updates.
-The shareable installer downloads the MPV engine on first launch.
 QuickMPV checks shinchiro's GitHub release feed for a newer Windows x64 MPV
 build. Review the build before downloading. Close QuickMPV when prompted to
 apply; you can reopen it from the updater. The update replaces the engine
 only and keeps your QuickMPV preferences. It can also update the portable copy.
 
 OPEN MEDIA
-Drop files into the window, click Open File, or press Ctrl+O.
+Drop files into the window, click Open File..., or press Ctrl+O.
 You can also drop media onto QuickMPV.exe or pass filenames on its command line.
 Selecting multiple files creates a playback queue; use the options menu to move
 to the previous or next file.
@@ -47,8 +56,45 @@ Ctrl+O                     Open native file picker
 Ctrl+Q / Ctrl+W             Quit
 Right-click / ...           Playback options
 Ctrl+,                     Preferences
+Ctrl+B                     Browse media
 Ctrl+I                     Toggle playback stats
 F6                         Accessible Controls (start through QuickMPV.exe)
+
+MEDIA BROWSER
+Press Ctrl+B or choose Browse Media... in the player. If the browser opens
+without a folder, select Choose folder..., pick a folder, and confirm. Clear
+Remember last folder to start the next browser session without a folder.
+Enable Include subfolders to include nested files. Find files matches names
+and relative paths.
+
+Use View to switch between Gallery, Details, and List. Sort by Name, Newest
+first, Largest first, or Media type. In Gallery, use Thumbnails or hold Ctrl
+and scroll to resize the tiles. Hover over a filename or the preview title
+to read the full name. Move across a video thumbnail to scrub. Pause over
+a position to see a sharper frame.
+
+Select a file and choose Play preview to watch it inside the browser. Press
+Space or choose Quick Preview for a floating window. Move the pointer over
+the window or press Tab to reveal the controls. Click or drag the timeline
+to seek, press Space to pause or resume, and press M to mute or unmute.
+Press Esc or use the close button. In the file grid, Space previews another
+selection or closes the preview of the same file.
+
+Use Select all or Ctrl+A to select the files shown. Use Select none or
+Ctrl+Shift+A to clear the selection. These shortcuts work in the file list.
+Open selected uses one player. Enable Separate windows to open one player
+per file. To play a queue, select files and choose Add to queue. Select an
+entry and use Up, Down, or Remove. Choose Play queue to play in one window.
+
+Choose Cache... in the browser or Preferences > Advanced > Manage media
+cache... in the player. Choose a folder, open it, restore the default, or
+clear generated files. The default is %LOCALAPPDATA%\QuickMPV. New thumbnail
+requests use the selected folder. Renderer caches switch on the next launch.
+Clearing the cache preserves your media, preferences, and playback positions.
+
+PLAYER WINDOW
+Right-click opens a menu near the pointer. Under Preferences > Appearance,
+Player control scale adjusts automatic display-based scaling from 75% to 150%.
 
 The floating controls hide after 2.5 seconds while playing and return when you
 move the pointer. They stay visible when paused. Drag the QuickMPV title bar to
@@ -80,8 +126,12 @@ sources show the timestamp. Playback > Timeline thumbnails turns previews off.
 PREFERENCES
 Open Preferences from the playback menu or press Ctrl+,. Choose Playback,
 Video, Audio, Subtitles, Appearance, or Advanced, then select a setting and its value.
-Appearance > Interface theme switches between Navy and Periwinkle, Violet,
-Teal, Black, Gray, and White. The title bar uses the same theme.
+Choose Appearance > Interface theme to preview one of 16 presets. To make
+your own theme, select Custom colors. Choose Background and Accent with
+the color pickers or enter a six-digit hex color in each field. Select
+Apply theme to use the preview or Cancel to keep the current theme.
+QuickMPV keeps your last custom colors when you switch presets.
+
 Escape goes back from the value list or closes Preferences. The panel shows
 whether an option applies on the next file or requires restarting QuickMPV.
 Use Tab or Shift+Tab to move focus. Up and Down move through categories,
@@ -93,8 +143,11 @@ For a Windows screen reader, launch QuickMPV.exe and press F6. Accessible
 Controls opens a native Windows window with playback, seek, volume, and
 Preferences. On the Playback tab, use the Volume slider to adjust the level
 immediately. Left and Right change it by 1%, and Page Up and Page Down change
-it by 10%. Press Ctrl+, to jump to Preferences. Choose a category, a setting,
-and a value, then select Apply. Press Escape or F6 to return to the player.
+it by 10%. Press Ctrl+, to jump to Preferences. Choose a category and a
+setting. For a value, choose the value and select Apply. For an action,
+select Open. For example, choose Appearance > Interface theme > Open,
+select a preset or custom colors, and choose Apply theme.
+Press Escape or F6 to return to the player.
 
 Playback > Remember settings controls whether changes are saved. Turn it off to
 make temporary changes and keep the previous saved preferences for next launch.
@@ -134,20 +187,8 @@ QuickMPV is an independent mpv front end inspired by QuickTime. Menus cycle
 through the available audio and subtitle tracks. The file picker uses Windows
 PowerShell and Windows Forms.
 
-VALIDATION
-Tested using a generated H.264/AAC clip: GPU video decoding, WASAPI audio output,
-exact seek, actual on-screen play/pause button commands, scrubber interaction,
-volume/mute, playback speed, loop, fullscreen, Escape, menu and idle state.
-Playback and menu rendering were visually inspected using MPV screenshots.
-The launcher opened a clip by relative path from a relocated folder with spaces.
-Ctrl+O launched the native picker helper, and a simulated two-file selection
-verified loading the first clip and queuing the second. Selecting files in the
-native dialog and dropping files from Explorer remain manual checks.
-
 ENGINE / SOURCE
-After a shareable install, the launcher downloads the engine directly from
-shinchiro's mpv Windows builds on first launch after you approve. Run mpv.com --no-config
---version to identify the engine installed on your system.
+Run mpv.com --no-config --version to identify the installed engine.
 mpv project: https://mpv.io/
 Windows builds: https://github.com/shinchiro/mpv-winbuild-cmake/releases
 QuickMPV source: https://github.com/technicallyalex/QuickMPV

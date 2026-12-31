@@ -15,6 +15,8 @@ class Launcher {
     [DllImport("user32.dll", SetLastError = true)]
     static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr kind, IntPtr icon,
         uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 
     static void ApplyWindowIcon(Process engine, string launcher, string iconPath) {
         if (!File.Exists(iconPath)) return;
@@ -40,7 +42,7 @@ class Launcher {
     }
 
     // Windows command-line quoting, including trailing backslashes and embedded quotes.
-    static string Quote(string s) {
+    internal static string Quote(string s) {
         var b = new System.Text.StringBuilder("\"");
         int n = 0;
         foreach (char c in s) {
@@ -49,6 +51,16 @@ class Launcher {
             b.Append('\\', n); n = 0; b.Append(c);
         }
         b.Append('\\', n * 2); b.Append('"'); return b.ToString();
+    }
+    internal static string CreatePrivateDirectory() {
+        var permissions = new DirectorySecurity();
+        permissions.SetAccessRuleProtection(true, false);
+        using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+            permissions.AddAccessRule(new FileSystemAccessRule(identity.User, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        string directory = Path.Combine(Path.GetTempPath(), "QuickMPV-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory, permissions);
+        return directory;
     }
     [STAThread] static void Main(string[] args) {
         int playerId;
@@ -67,9 +79,49 @@ class Launcher {
             return;
         }
         string root = AppDomain.CurrentDomain.BaseDirectory;
-        string arguments = "--config-dir=" + Quote(Path.Combine(root, "portable_config")) + " --";
+        if ((args.Length == 1 || args.Length == 3 && args[1] == "--theme") && args[0] == "--cache-settings") {
+            string rustBrowser = Path.Combine(root, "QuickMPV-Browser.exe");
+            if (File.Exists(rustBrowser)) {
+                using (Process.Start(new ProcessStartInfo(rustBrowser, "--cache 0 " + Quote(args.Length == 3 ? args[2] : "")) {
+                    UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true
+                })) { }
+                return;
+            }
+            try { SetProcessDpiAwarenessContext(new IntPtr(-2)); }
+            catch (EntryPointNotFoundException) { }
+            ShellIdentity.ApplyProcess();
+            Application.EnableVisualStyles();
+            using (var settings = new CacheSettings(PlayerPalette.Load(root, args.Length == 3 ? args[2] : null)))
+                Application.Run(settings);
+            return;
+        }
+        if (args.Length > 0 && args[0] == "--browse") {
+            try {
+                string rustBrowser = Path.Combine(root, "QuickMPV-Browser.exe");
+                if (File.Exists(rustBrowser)) {
+                    var start = new ProcessStartInfo(rustBrowser,
+                        Quote(args.Length > 1 ? args[1] : "") + " " + Quote(args.Length == 4 && args[2] == "--theme" ? args[3] : "")) {
+                        UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true
+                    };
+                    using (Process.Start(start)) { }
+                    return;
+                }
+                try { SetProcessDpiAwarenessContext(new IntPtr(-2)); }
+                catch (EntryPointNotFoundException) { }
+                ShellIdentity.ApplyProcess();
+                Application.EnableVisualStyles();
+                using (var browser = new MediaBrowser(root, args.Length > 1 ? args[1] : null,
+                    args.Length == 4 && args[2] == "--theme" ? args[3] : null))
+                    Application.Run(browser);
+            } catch (Exception error) {
+                MessageBox.Show(error.Message, "QuickMPV Media Browser");
+            }
+            return;
+        }
         try {
             ShellIdentity.ApplyProcess();
+            string arguments = "--config-dir=" + Quote(Path.Combine(root, "portable_config")) +
+                CacheStorage.PreparePlayerArguments() + " --";
             if (!File.Exists(Path.Combine(root,"mpv.exe")) || !File.Exists(Path.Combine(root,"mpv.com"))) {
                 string powershell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
                 string updater=Path.Combine(root,@"portable_config\update-mpv.ps1");
@@ -93,14 +145,9 @@ class Launcher {
             var start = new ProcessStartInfo(Path.Combine(root, "mpv.exe"), arguments) {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true
             };
-            string session = Path.Combine(Path.GetTempPath(), "QuickMPV-" + Guid.NewGuid().ToString("N"));
+            string session = null;
             try {
-                var permissions = new DirectorySecurity();
-                permissions.SetAccessRuleProtection(true, false);
-                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
-                    permissions.AddAccessRule(new FileSystemAccessRule(identity.User, FileSystemRights.FullControl,
-                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-                Directory.CreateDirectory(session, permissions);
+                session = CreatePrivateDirectory();
                 start.EnvironmentVariables[AccessDirectory] = session;
             } catch (SystemException error) { Debug.WriteLine(error.Message); }
             try {
@@ -111,11 +158,13 @@ class Launcher {
                     engine.WaitForExit();
                 }
             } finally {
-                try {
-                    foreach (string name in new[] { "request.json", "request.json.tmp", "response.json", "response.json.tmp" })
-                        File.Delete(Path.Combine(session,name));
-                    Directory.Delete(session);
-                } catch (SystemException error) { Debug.WriteLine(error.Message); }
+                if (session != null) {
+                    try {
+                        foreach (string name in new[] { "request.json", "request.json.tmp", "response.json", "response.json.tmp" })
+                            File.Delete(Path.Combine(session,name));
+                        Directory.Delete(session);
+                    } catch (SystemException error) { Debug.WriteLine(error.Message); }
+                }
             }
         } catch (Exception e) { MessageBox.Show(e.Message, "QuickMPV could not start"); }
     }

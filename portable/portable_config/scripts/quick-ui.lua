@@ -8,6 +8,9 @@ end
 local settings = load_module('quick-settings')
 local thumbnail = load_module('quick-thumbnails')
 local panel = load_module('quick-panel')
+local layout = load_module('quick-layout')
+local launch_browser = load_module('quick-browser')
+local function browse() launch_browser(settings.theme) end
 local access = load_module('quick-access')
 local audio = load_module('quick-audio')
 local stats = load_module('quick-stats')
@@ -20,7 +23,6 @@ settings.apply_audio_mode(settings.get('audio-mode'))
 thumbnail.set_enabled(settings.thumbnails)
 local overlay = mp.create_osd_overlay('ass-events')
 local W,H = 1200,720
-local BASE_SCALE = .92
 local CAPTION_HEIGHT = 26
 local TITLE_HEIGHT = CAPTION_HEIGHT + 8
 local caption_drag
@@ -29,6 +31,7 @@ local regions = {}
 local first_active_region = 1
 local last_move = mp.get_time()
 local dragging,menu,dialog = nil,false,false
+local menu_anchor
 local pressed,pending_pause
 local native_press,hide_seek_preview = false,false
 local alpha = 0
@@ -301,15 +304,17 @@ local function draw_title_bar(is_idle)
     end
 end
 
-local function render_thumbnail(seek, scale)
+local function render_thumbnail(seek, scale, title_inset)
     local seconds = clamp((mx-seek.x)/seek.w,0,1)*seek.duration
-    local center = clamp(mx,124,W-124)
-    local y,x = seek.y-224,center-116
+    local height = math.min(130,seek.y-title_inset-98)
+    local width = height*232/130
+    local center = clamp(mx,width/2+8,W-width/2-8)
+    local y,x = seek.y-height-94,center-width/2
     local ready = thumbnail.show(seconds,seek.duration,math.floor(x*scale),math.floor(y*scale),
-        math.floor(232*scale),math.floor(130*scale))
+        math.floor(width*scale),math.floor(height*scale))
     if ready then
-        rect(x-2,y-2,236,163,8,theme.background)
-        text(center,y+146,time(seconds),20,theme.text)
+        rect(x-2,y-2,width+4,height+33,8,theme.background)
+        text(center,y+height+16,time(seconds),20,theme.text)
     else
         rect(center-43,seek.y-66,86,33,6,theme.background)
         text(center,seek.y-50,time(seconds),20,theme.text)
@@ -329,9 +334,9 @@ render=function()
     local ow,oh=mp.get_osd_size(); if not ow or oh==0 then return end
     thumbnail.set_enabled(settings.thumbnails)
     -- Keep logical units tied to monitor DPI. Fit only when the client is too small for the compact layout.
-    local dpi=prop('display-hidpi-scale',1)
-    if dpi<=0 then dpi=1 end
-    local scale=math.min(BASE_SCALE*dpi,ow/280,oh/405)
+    local idle=bool('idle-active')
+    local scale=layout.scale(ow,oh,prop('display-hidpi-scale',1),
+        prop('display-width'),prop('display-height'),settings.control_scale,(panel.open or menu) and 405 or (idle and 300 or nil))
     W,H=math.floor(ow/scale+.5),math.floor(oh/scale+.5)
     update_pointer(ow,oh)
     a=assdraw.ass_new();regions={};first_active_region=1;alpha=0
@@ -341,7 +346,6 @@ render=function()
         panel_ui.theme=theme
         mp.set_property('options/background-color',theme.background_rgb)
     end
-    local idle=bool('idle-active')
     local windowed=custom_title and not bool('fullscreen')
     local title_visible=windowed and (idle or panel.open or menu or caption_drag or bool('pause') or
         (bool('mouse-pos/hover') and my<TITLE_HEIGHT) or mp.get_time()-last_move<2.5)
@@ -356,8 +360,8 @@ render=function()
     end
     local seek_area
     if stats.enabled and not idle then stats.draw(panel_ui,W,audio.count,H,title_inset) end
-    local over_controller = not idle and bool('mouse-pos/hover') and my>=H-146 and my<=H-35 and
-        math.abs(mx-W/2)<=math.min(550,W-32)/2
+    local x,y,pw,ph=layout.controller(W,H)
+    local over_controller = not idle and bool('mouse-pos/hover') and mx>=x and mx<=x+pw and my>=y and my<=y+ph
     local visible=idle or bool('pause') or menu or dragging or over_controller or mp.get_time()-last_move<2.5
     -- UI fades in the last quarter-second before hiding.
     if not visible then
@@ -373,58 +377,69 @@ render=function()
         local center_y=(H+title_inset)/2
         draw_logo(W/2,center_y-83,42)
         text(W/2,center_y-4,W<370 and 'Drop a media file here' or 'Drop a video or audio file here',27,theme.muted)
-        local bx=W/2-90;local by=center_y+28
-        local hover=region('open',bx,by,180,46,'Open file · Ctrl+O',open_file)
-        rect(bx,by,180,46,8,hover and theme.accent_hover or theme.accent);text(W/2,by+23,'Open File…',24,theme.on_accent)
+        local width=math.min(164,(W-36)/2);local by=center_y+28
+        local browse_x,open_x=W/2-width-6,W/2+6
+        local browse_hover=region('browse',browse_x,by,width,46,'Browse media · Ctrl+B',browse)
+        local open_hover=region('open',open_x,by,width,46,'Open file · Ctrl+O',open_file)
+        rect(browse_x,by,width,46,8,browse_hover and theme.accent_hover or theme.accent)
+        rect(open_x,by,width,46,8,open_hover and theme.hover or theme.panel)
+        text(browse_x+width/2,by+23,'Browse Media…',21,theme.on_accent)
+        text(open_x+width/2,by+23,'Open File…',21,theme.text)
     else
-        local pw=math.min(550,W-32);local x=(W-pw)/2;local y=H-146
-        rect(x-1,y-1,pw+2,113,13,theme.line,75);rect(x,y,pw,111,12,theme.panel,16)
+        rect(x-1,y-1,pw+2,ph+2,10,theme.line,75);rect(x,y,pw,ph,9,theme.panel,16)
         local center=x+pw/2
-        local transport_left=center-24
+        local transport_left=center-22
         if pw>=335 then
-            local skip_offset=math.min(82,72+(pw-335)/6)
+            local skip_offset=math.min(68,61+(pw-335)/12)
             transport_left=center-skip_offset
-            button('back',transport_left,y+11,40,36,'Back 10 seconds',function() mp.commandv('seek',-10,'relative+exact') end,'back')
-            button('next',center+skip_offset-40,y+11,40,36,'Forward 10 seconds',function() mp.commandv('seek',10,'relative+exact') end,'next')
+            button('back',transport_left,y+3,34,32,'Back 10 seconds',function() mp.commandv('seek',-10,'relative+exact') end,'back')
+            button('next',center+skip_offset-34,y+3,34,32,'Forward 10 seconds',function() mp.commandv('seek',10,'relative+exact') end,'next')
         end
-        button('play',center-24,y+7,48,44,bool('pause') and 'Play · Space' or 'Pause · Space',playback.play,bool('pause') and 'play' or 'pause')
-        button('mute',x+15,y+14,28,30,'Mute · M',playback.mute,'volume')
-        local vx=x+51;local vw=math.min(70,transport_left-vx-10)
+        button('play',center-22,y+2,44,34,bool('pause') and 'Play · Space' or 'Pause · Space',playback.play,bool('pause') and 'play' or 'pause')
+        button('mute',x+9,y+4,28,30,'Mute · M',playback.mute,'volume')
+        local vx=x+44;local vw=math.min(62,transport_left-vx-9)
         local volume=clamp(prop('volume',75),0,100)
-        local volume_hover=region('volume',vx-5,y+11,vw+10,36,string.format('Volume · %.0f%%',volume),nil,
+        local volume_hover=region('volume',vx-5,y+3,vw+10,32,string.format('Volume · %.0f%%',volume),nil,
             function(xx) mp.set_property_number('volume',clamp((xx-vx)/vw,0,1)*100) end)
-        rect(vx,y+26,vw,5,2,theme.track)
-        rect(vx,y+26,vw*volume/100,5,2,theme.accent)
-        circle(vx+vw*volume/100,y+28.5,volume_hover and 7 or 6,theme.accent_hover)
-        button('options',x+pw-82,y+14,30,30,'Playback menu and Preferences',function() menu=not menu end,'more')
-        button('fullscreen',x+pw-44,y+14,30,30,'Fullscreen · F',playback.fullscreen,'full')
-        local duration=prop('duration');local pos=prop('time-pos');local sx=x+20;local sw=pw-40
+        rect(vx,y+17,vw,4,2,theme.track)
+        rect(vx,y+17,vw*volume/100,4,2,theme.accent)
+        circle(vx+vw*volume/100,y+19,volume_hover and 6 or 5,theme.accent_hover)
+        button('options',x+pw-75,y+4,30,30,'Playback menu and Preferences',function() menu_anchor=nil;menu=not menu end,'more')
+        button('fullscreen',x+pw-39,y+4,30,30,'Fullscreen · F',playback.fullscreen,'full')
+        local duration=prop('duration');local pos=prop('time-pos')
+        local inline_time=pw>=390
+        local sx=x+(inline_time and 77 or 14);local sw=pw-2*(sx-x)
+        local sy=y+(inline_time and 49 or 46)
         if dragging and dragging.id=='seek' then pos=clamp((dragging.pending_x-sx)/sw,0,1)*duration end
-        rect(sx,y+65,sw,3,1,theme.track);local fraction=duration>0 and clamp(pos/duration,0,1) or 0
-        rect(sx,y+65,math.max(1,sw*fraction),3,1,theme.accent);circle(sx+sw*fraction,y+66.5,4.5,theme.text)
-        region('seek',sx-5,y+55,sw+10,23,'Scrub',nil,function(xx) if duration>0 then mp.commandv('seek',clamp((xx-sx)/sw,0,1)*duration,'absolute+exact') end end)
-        seek_area = {x=sx,w=sw,y=y+55,duration=duration}
-        text(sx,y+91,time(pos),21,theme.muted,4);text(sx+sw,y+91,'−'..time(duration-pos),21,theme.muted,6)
-        if pw>=335 then text(center,y+91,prop('speed',1)~=1 and string.format('%g×',prop('speed',1)) or '',21,theme.muted) end
+        rect(sx,sy-1,sw,3,1,theme.track);local fraction=duration>0 and clamp(pos/duration,0,1) or 0
+        rect(sx,sy-1,math.max(1,sw*fraction),3,1,theme.accent);circle(sx+sw*fraction,sy,4.5,theme.text)
+        region('seek',sx-5,sy-10,sw+10,20,'Scrub',nil,function(xx) if duration>0 then mp.commandv('seek',clamp((xx-sx)/sw,0,1)*duration,'absolute+exact') end end)
+        seek_area = {x=sx,w=sw,y=sy-10,duration=duration}
+        local ty=inline_time and sy or y+62
+        text(x+11,ty,time(pos),16,theme.muted,4);text(x+pw-11,ty,'−'..time(duration-pos),16,theme.muted,6)
+        if prop('speed',1)~=1 then
+            text(inline_time and center+pw*.25 or center,inline_time and y+19 or ty,string.format('%g×',prop('speed',1)),15,theme.muted)
+        end
     end
     if menu then
         first_active_region=#regions+1
-        local mw=math.min(320,W-24);local xx=W-mw-12;local yy=math.max(title_inset+7,math.min(51,H*.06))
         local rows={{'Open File…','Ctrl+O',open_file}}
         for _,option in ipairs(playback_options()) do
             rows[#rows+1]={option[2],option[3],playback[option[1]]}
         end
         rows[#rows+1]={'Preferences','Ctrl+,',toggle_preferences,'gear'}
         rows[#rows+1]={'Accessible Controls','F6',show_accessible_controls}
-        local row_height=math.min(42,math.floor((H-yy-25)/#rows))
-        local label_size=mw<285 and 20 or 24
-        rect(xx-1,yy-1,mw+2,#rows*row_height+14,10,theme.line);rect(xx,yy,mw,#rows*row_height+12,9,theme.panel)
+        rows[#rows+1]={'Browse Media…','Ctrl+B',browse}
+        local xx,yy,mw,mh,row_height=layout.menu(W,H,title_inset,#rows,menu_anchor)
+        local label_size=math.min(row_height-4,mw<285 and 20 or 24)
+        rect(xx-1,yy-1,mw+2,mh+2,10,theme.line);rect(xx,yy,mw,mh,9,theme.panel)
         for i,row in ipairs(rows) do
             local ry=yy+6+(i-1)*row_height
             local center=ry+row_height/2
             if region('row'..i,xx+5,ry,mw-10,row_height,row[1],row[3]) then rect(xx+5,ry,mw-10,row_height,5,theme.selected) end
             if row[4] then icon(row[4],xx+24,center) end
-            text(xx+(row[4] and 44 or 16),center,row[1],label_size,theme.text,4);text(xx+mw-16,center,row[2],21,theme.muted,6)
+            text(xx+(row[4] and 44 or 16),center,row[1],label_size,theme.text,4)
+            text(xx+mw-16,center,row[2],math.min(21,row_height-4),theme.muted,6)
         end
     end
     if title_visible then alpha=0;draw_title_bar(idle) end
@@ -434,13 +449,17 @@ render=function()
         not hide_seek_preview and
         bool('mouse-pos/hover') and mp.get_property_native('focused',true) and
         ((dragging and dragging.id=='seek') or (r and r.id=='seek')) then
-        render_thumbnail(seek_area,oh/H)
+        render_thumbnail(seek_area,oh/H,title_inset)
     else thumbnail.hide() end
     if r and r.label and r.id~='seek' and not menu then
-        local ty=r.y>H/2 and r.y-25 or r.y+r.h+24
-        local tw=math.min(W-10,#r.label*10+22);local tx=clamp(r.x+r.w/2,tw/2+5,W-tw/2-5)
-        rect(tx-tw/2,ty-14,tw,34,5,'000000',84,4)
-        rect(tx-tw/2,ty-17,tw,34,5,theme.tooltip);text(tx,ty,r.label,21,theme.text)
+        local bottom=r.y>=y
+        local th=bottom and 26 or 34
+        local ty=bottom and y-th/2-5 or r.y+r.h+24
+        local tw=math.min(W-10,#r.label*(bottom and 8 or 10)+22)
+        local tx=clamp(r.x+r.w/2,tw/2+5,W-tw/2-5)
+        rect(tx-tw/2,ty-th/2+3,tw,th,5,'000000',84,4)
+        rect(tx-tw/2,ty-th/2,tw,th,5,theme.tooltip)
+        text(tx,ty,r.label,bottom and 16 or 21,theme.text)
     end
     publish_overlay()
 end
@@ -540,9 +559,22 @@ mp.register_script_message('quick-preferences',function()
 end)
 mp.register_script_message('quick-menu',function()
     cancel_drag();cancel_pending_pause()
-    if not panel.open then menu=not menu end
+    if not panel.open then menu_anchor=nil;menu=not menu end
     last_move=mp.get_time();render()
 end)
+local function context_menu()
+    cancel_drag();cancel_pending_pause()
+    if not panel.open then
+        local ow,oh=mp.get_osd_size()
+        update_pointer(ow,oh)
+        menu_anchor=bool('mouse-pos/hover') and {clamp(mx/W,0,1),clamp(my/H,0,1)} or nil
+        menu=true
+    end
+    last_move=mp.get_time();render()
+end
+-- A forced binding also upgrades users who keep their customized input.conf.
+mp.add_forced_key_binding('MBTN_RIGHT','quick-pointer-context',context_menu)
+mp.register_script_message('quick-context-menu',context_menu)
 mp.register_script_message('quick-escape',function()
     cancel_drag()
     cancel_pending_pause()
@@ -583,3 +615,4 @@ show_accessible_controls=access.bind(settings,panel,accessible_state,playback,fu
     render()
 end)
 mp.add_forced_key_binding('F6','quick-accessible-controls',show_accessible_controls)
+mp.add_forced_key_binding('Ctrl+b','quick-browse-media',browse)

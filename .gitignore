@@ -1,4 +1,5 @@
 /build/
+/browser/target/
 /tests/
 *.exe
 *.com
@@ -7,6 +8,10 @@
 *.7z
 *.log
 /portable/portable_config/quick-preferences.conf
+/portable/portable_config/browser-settings.txt
+/portable/portable_config/browser-settings.txt.*.tmp
+/portable/licenses/Rust-COPYRIGHT-library.html
+/portable/licenses/Rust-browser-dependencies.txt
 /portable/portable_config/cache/
 /portable/portable_config/watch_later/
 /portable/portable_config/screenshots/

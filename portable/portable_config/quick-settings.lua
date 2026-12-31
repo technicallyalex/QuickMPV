@@ -57,6 +57,9 @@ settings.pages = {
     }},
     {name='Appearance', icon='appearance', rows={
         row('Interface theme', 'theme', theme_catalog.choices),
+        row('Player control scale', 'control-scale', {{'auto','Automatic'},{'0.75','75% of automatic'},
+            {'0.9','90% of automatic'},{'1.15','115% of automatic'},{'1.3','130% of automatic'},
+            {'1.5','150% of automatic'}}),
     }},
     {name='Advanced', icon='gear', rows={
         {label='Check for MPV updates', action=function() settings.check_updates() end},
@@ -66,6 +69,7 @@ settings.pages = {
         row('Network cache duration', 'cache-secs', {{'10','10 seconds'},{'30','30 seconds'},{'120','120 seconds'},{'3600000','MPV default'}}, 'Next file'),
         row('Screenshot format', 'screenshot-format', {{'jpg','JPEG'},{'png','PNG'},{'webp','WebP'}}),
         {label='Open mpv.conf', action=function() settings.edit() end},
+        {label='Manage media cache…', action=function() settings.manage_cache() end},
     }},
 }
 
@@ -82,6 +86,8 @@ local function key_for(option)
     if option == 'audio-mode' then return 'script-opts-append=quick-ui-audio-mode=' end
     if option == 'remember-settings' then return 'script-opts-append=quick-ui-remember-settings=' end
     if option == 'theme' then return 'script-opts-append=quick-ui-theme=' end
+    if option == 'custom-theme' then return 'script-opts-append=quick-ui-custom-theme=' end
+    if option == 'control-scale' then return 'script-opts-append=quick-ui-control-scale=' end
     return option == 'thumbnails' and prefix or option .. '='
 end
 
@@ -113,7 +119,9 @@ function settings.get(option, lines)
     for _,line in ipairs(lines) do
         if line:sub(1,#key) == key then found = line:sub(#key+1) end
     end
-    if option == 'theme' then return theme_catalog.by_id[found] and found or 'c2' end
+    if option == 'theme' then return theme_catalog.resolve(found) and found or 'c2' end
+    if option == 'custom-theme' then return found or '' end
+    if option == 'control-scale' then return found or 'auto' end
     if found then return found end
     if option == 'audio-mode' then return 'single' end
     if option == 'thumbnails' or option == 'remember-settings' then return 'yes' end
@@ -139,6 +147,7 @@ settings.initial_mute = mp.get_property('options/mute', 'no')
 settings.thumbnails = settings.get('thumbnails') ~= 'no'
 settings.remember = settings.get('remember-settings') ~= 'no'
 settings.theme = settings.get('theme')
+settings.control_scale = settings.get('control-scale')
 settings.themes = theme_catalog.by_id
 
 local function store(changes)
@@ -197,7 +206,7 @@ local function store(changes)
 end
 
 function settings.save(row, value)
-    if row.option=='theme' and not theme_catalog.by_id[value] then return nil,'Unknown interface theme' end
+    if row.option=='theme' and not theme_catalog.resolve(value) then return nil,'Unknown interface theme' end
     if row.option=='remember-settings' then
         local enabled=value=='yes'
         local changes={['remember-settings']=value}
@@ -214,15 +223,21 @@ function settings.save(row, value)
         return nil,'Enable Remember settings first'
     end
     local previous = session_changes[row.option]
+    local changes = {[row.option]=value}
+    if row.option=='theme' and value:match('^custom1%-') then changes['custom-theme']=value end
     if settings.remember then
-        local ok,message=store({[row.option]=value})
+        local ok,message=store(changes)
         if not ok then return nil,message end
-    else session_changes[row.option]=value end
+    else
+        for option,change in pairs(changes) do session_changes[option]=change end
+    end
 
     if row.option == 'thumbnails' then
         settings.thumbnails = value == 'yes'
     elseif row.option == 'theme' then
         settings.theme = value
+    elseif row.option == 'control-scale' then
+        settings.control_scale = value
     elseif row.option == 'audio-mode' then
         local ok,message=settings.apply_audio_mode(value)
         if not ok and message then return true,message end
@@ -236,6 +251,36 @@ function settings.save(row, value)
     if row.when=='Restart required' then return true,'Restart QuickMPV to apply' end
     if row.when=='Next file' then return true,'Applies to the next file' end
     return true,settings.remember and 'Saved' or 'Applied for this session'
+end
+
+local theme_window = mp.command_native({'expand-path','~~exe_dir/QuickMPV-Browser.exe'})
+local theme_row = settings.pages[5].rows[1]
+local choosing_theme = false
+if utils.file_info(theme_window) then
+    theme_row.action = function(done)
+        if choosing_theme then return end
+        done = done or function(_,message)
+            if message then mp.osd_message(message,3) end
+        end
+        choosing_theme = true
+        mp.command_native_async({
+            name='subprocess', playback_only=false, capture_stdout=true,
+            args={theme_window,'--themes',settings.theme,settings.get('custom-theme')},
+        }, function(ok,result)
+            choosing_theme = false
+            if not ok or not result or result.status~=0 then
+                done(nil,'Could not open the theme picker')
+                return
+            end
+            local value = (result.stdout or ''):match('^%s*(.-)%s*$')
+            if value ~= '' then done(settings.save(theme_row,value)) end
+        end)
+    end
+end
+
+function settings.manage_cache()
+    local launcher = mp.command_native({'expand-path','~~exe_dir/QuickMPV.exe'})
+    mp.command_native_async({name='subprocess',args={launcher,'--cache-settings','--theme',settings.theme},detach=true,playback_only=false})
 end
 
 function settings.edit()
